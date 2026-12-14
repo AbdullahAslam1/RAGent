@@ -453,7 +453,7 @@ class _ChatScreenState extends State<ChatScreen> {
               duration: const Duration(milliseconds: 250),
               layoutBuilder: (current, previous) => Stack(
                 alignment: Alignment.centerLeft,
-                children: [...previous, if (current != null) current],
+                children: [...previous, ?current],
               ),
               child: Text(
                 title,

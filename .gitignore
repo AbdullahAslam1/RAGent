@@ -1,6 +1,11 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 build/
 dist/
 wheels/
@@ -8,7 +13,13 @@ wheels/
 
 # Virtual environments
 .venv
+venv/
 
 .env
 .env.*
 !.env.example
+
+# Local backend data and generated indexes
+/src/ragent/data/
+/src/ragent/chroma_db/
+/src/ragent/uploads/

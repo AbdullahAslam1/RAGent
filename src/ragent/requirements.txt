@@ -1,0 +1,26 @@
+# Unpinned on purpose. After it works on your machine:
+#     pip freeze > requirements.lock.txt
+fastapi
+uvicorn
+python-multipart
+python-dotenv
+certifi
+pydantic
+numpy
+
+langchain-core
+langchain-text-splitters
+langchain-huggingface
+langchain-google-genai
+langchain-tavily
+langgraph
+langgraph-checkpoint-sqlite
+
+chromadb
+sentence-transformers
+transformers
+torch
+pymupdf
+
+# Optional: pymupdf4llm        (better heading detection in PDFs)
+# Optional: langchain-experimental   (only for scripts/compare_chunkers.py)

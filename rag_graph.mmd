@@ -1,0 +1,44 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	understand_query(understand_query)
+	rewrite_query(rewrite_query)
+	decompose_query(decompose_query)
+	retrieve_documents(retrieve_documents)
+	fuse_results(fuse_results)
+	rerank_documents(rerank_documents)
+	check_evidence(check_evidence)
+	multi_query(multi_query)
+	expand_context(expand_context)
+	compress_context(compress_context)
+	generate_answer(generate_answer)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> understand_query;
+	check_evidence -.-> __end__;
+	check_evidence -.-> expand_context;
+	check_evidence -.-> generate_answer;
+	check_evidence -.-> multi_query;
+	compress_context -.-> __end__;
+	compress_context -.-> generate_answer;
+	decompose_query --> retrieve_documents;
+	expand_context --> compress_context;
+	fuse_results --> rerank_documents;
+	multi_query -.-> __end__;
+	multi_query -.-> expand_context;
+	multi_query -.-> generate_answer;
+	multi_query -.-> retrieve_documents;
+	rerank_documents --> check_evidence;
+	retrieve_documents --> fuse_results;
+	rewrite_query -.-> decompose_query;
+	rewrite_query -.-> retrieve_documents;
+	understand_query -.-> decompose_query;
+	understand_query -.-> retrieve_documents;
+	understand_query -.-> rewrite_query;
+	generate_answer --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

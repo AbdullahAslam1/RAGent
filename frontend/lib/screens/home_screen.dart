@@ -28,7 +28,7 @@ class HomeScreen extends StatelessWidget {
                   FadeTransition(opacity: animation, child: child),
               layoutBuilder: (current, previous) => Stack(
                 fit: StackFit.expand,
-                children: [...previous, if (current != null) current],
+                children: [...previous, ?current],
               ),
               child: ChatScreen(
                 key: ValueKey(controller.activeThreadId),

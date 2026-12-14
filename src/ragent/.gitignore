@@ -1,0 +1,14 @@
+# Environment and secrets
+.env
+venv/
+.venv/
+
+# Generated data: never commit
+chroma_db/
+data/
+uploads/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/

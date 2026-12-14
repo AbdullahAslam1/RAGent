@@ -9,15 +9,16 @@ class AppConfig {
     return "http://localhost:8080";
   }
 
-  // Keep this list identical to ALLOWED_MODELS in agent.py
+// Keep this list identical to ALLOWED_MODELS in config.py.
   static const List<String> models = [
-    "gemini-3.8-flash",
-    "gemini-3.1-pro",
-    "gemini-3.7-flash",
-    "gemini-3.5-flash-lite",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-safeguard-20b",
+    "qwen/qwen3.8-27b",
+    "allam-2-7b",
   ];
 
-  static const String defaultModel = "gemini-3.8-flash";
+  static const String defaultModel = "openai/gpt-oss-120b";
 
   static const int maxUploadBytes = 10 * 1024 * 1024; // matches the backend
 }

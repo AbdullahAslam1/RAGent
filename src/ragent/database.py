@@ -1,189 +1,174 @@
+"""The one SQLite database: chats, long-term memory and the document store.
+
+Tables and column formats match what the earlier SQLAlchemy code created, so an
+existing data/chatbot_memory.db keeps working. New columns are added by init_db().
+Every call opens its own connection, so it is safe to use from any thread.
+"""
+
+import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from types import SimpleNamespace
 
-from sqlalchemy import Text, create_engine, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+import config
 
-Path("data").mkdir(exist_ok=True)
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversation(
+  id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_messages(
+  id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL,
+  content TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS long_term_memory(
+  id INTEGER PRIMARY KEY, thread_id TEXT NOT NULL, memory TEXT NOT NULL,
+  created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS documents(
+  id INTEGER PRIMARY KEY, document_id TEXT NOT NULL UNIQUE, thread_id TEXT NOT NULL,
+  filename TEXT NOT NULL, content_hash TEXT NOT NULL, file_path TEXT NOT NULL,
+  chunk_count INTEGER NOT NULL, status TEXT NOT NULL, uploaded_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS parents(
+  parent_id TEXT PRIMARY KEY, document_id TEXT NOT NULL, section_title TEXT NOT NULL,
+  text TEXT NOT NULL, page_start INTEGER NOT NULL, page_end INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chunks(
+  chunk_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parents ON DELETE CASCADE,
+  document_id TEXT NOT NULL, text TEXT NOT NULL, context TEXT NOT NULL,
+  embed_text TEXT NOT NULL, page_start INTEGER NOT NULL, page_end INTEGER NOT NULL,
+  chunk_index INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS context_cache(key TEXT PRIMARY KEY, context TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_messages_thread ON chat_messages(thread_id);
+CREATE INDEX IF NOT EXISTS ix_documents_thread ON documents(thread_id);
+CREATE INDEX IF NOT EXISTS ix_parents_document ON parents(document_id);
+CREATE INDEX IF NOT EXISTS ix_chunks_document ON chunks(document_id);
+"""
 
-DATABASE_URL = "sqlite:///data/chatbot_memory.db"
-
-engine = create_engine(
-    DATABASE_URL, connect_args={"check_same_thread": False}
-)
-
-# Crucial: expire_on_commit=False allows reading object attributes after db.close()
-SessionLocal = sessionmaker(
-    bind=engine, autoflush=False, expire_on_commit=False
-)
-
-
-class Base(DeclarativeBase):
-    pass
-
-
-class Conversation(Base):
-    __tablename__ = "conversation"
-
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    thread_id: Mapped[str] = mapped_column(unique=True, index=True)
-    title: Mapped[str] = mapped_column(default="New Chat")
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(timezone.utc)
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-    )
-
-
-class ChatMessages(Base):
-    __tablename__ = "chat_messages"
-
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    thread_id: Mapped[str] = mapped_column(index=True)
-    role: Mapped[str]
-    content: Mapped[str]
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(timezone.utc)
-    )
+# Columns added after Phase 0 (ALTER TABLE keeps existing rows).
+NEW_DOCUMENT_COLUMNS = {"file_type": "TEXT NOT NULL DEFAULT ''",
+                        "document_type": "TEXT NOT NULL DEFAULT ''",
+                        "department": "TEXT NOT NULL DEFAULT ''",
+                        "indexed_at": "TEXT NOT NULL DEFAULT ''"}
 
 
-class LongTermMemory(Base):
-    __tablename__ = "long_term_memory"
+def now() -> str:
+    """UTC, in the text format SQLAlchemy used for DateTime columns."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    thread_id: Mapped[str] = mapped_column(index=True)
-    memory: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(timezone.utc)
-    )
 
-def init_db():
-    Base.metadata.create_all(bind=engine)
-
-def create_or_update_conversation(
-    thread_id: str, first_message: str | None = None
-):
-    db = SessionLocal()
+@contextmanager
+def connect():
+    """One transaction: commits on success, rolls back on error, always closes."""
+    conn = sqlite3.connect(config.DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
     try:
-        conversation = (
-            db.query(Conversation)
-            .filter(Conversation.thread_id == thread_id)
-            .first()
-        )
-
-        if not conversation:
-            title = "New Chat"
-            if first_message:
-                cleaned_msg = first_message.strip()
-                title = (
-                    cleaned_msg[:40] + "..."
-                    if len(cleaned_msg) > 40
-                    else cleaned_msg
-                )
-
-            conversation = Conversation(thread_id=thread_id, title=title)
-            db.add(conversation)
-        else:
-            conversation.updated_at = datetime.now(timezone.utc)
-
-        db.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
+        with conn:
+            yield conn
     finally:
-        db.close()
+        conn.close()
 
 
-def save_chat_messages(thread_id: str, role: str, content: str):
-    db = SessionLocal()
-    try:
-        db.add(ChatMessages(thread_id=thread_id, role=role, content=content))
-        conversation = (
-            db.query(Conversation)
-            .filter(Conversation.thread_id == thread_id)
-            .first()
-        )
-        if conversation:
-            conversation.updated_at = datetime.now(timezone.utc)
-
-        db.commit()
-    finally:
-        db.close()
+def init_db() -> None:
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with connect() as db:
+        db.execute("PRAGMA journal_mode = WAL")        # readers do not block the writer
+    with connect() as db:
+        db.executescript(SCHEMA)
+        have = {row["name"] for row in db.execute("PRAGMA table_info(documents)")}
+        for column, definition in NEW_DOCUMENT_COLUMNS.items():
+            if column not in have:
+                db.execute(f"ALTER TABLE documents ADD COLUMN {column} {definition}")
 
 
-def get_chat_history(thread_id: str):
-    db = SessionLocal()
-    try:
-        return (
-            db.query(ChatMessages)
-            .filter(ChatMessages.thread_id == thread_id)
-            .order_by(ChatMessages.created_at.asc())
-            .all()
-        )
-    finally:
-        db.close()
+def _touch(db, thread_id: str) -> None:
+    db.execute("UPDATE conversation SET updated_at=? WHERE thread_id=?", (now(), thread_id))
 
 
-def list_conversation():
-    db = SessionLocal()
-    try:
-        return (
-            db.query(Conversation)
-            .order_by(Conversation.updated_at.desc())
-            .all()
-        )
-    finally:
-        db.close()
+def _record(row, dates=()) -> SimpleNamespace:
+    data = dict(row)
+    for key in dates:
+        data[key] = datetime.fromisoformat(data[key])
+    return SimpleNamespace(**data)
 
 
-def save_memory(thread_id: str, memory: str):
-    db = SessionLocal()
-    try:
-        db.add(LongTermMemory(thread_id=thread_id, memory=memory))
-        db.commit()
-        return "Memory saved Successfully"
-    finally:
-        db.close()
+# --------------------------------------------------------------------------
+# Conversations and messages
+# --------------------------------------------------------------------------
+def create_or_update_conversation(thread_id: str, first_message: str | None = None) -> None:
+    text = (first_message or "").strip()
+    title = (text[:40] + "..." if len(text) > 40 else text) or "New Chat"
+    stamp = now()
+    with connect() as db:
+        db.execute("INSERT INTO conversation(thread_id,title,created_at,updated_at) "
+                   "VALUES(?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET updated_at=excluded.updated_at",
+                   (thread_id, title, stamp, stamp))
 
 
-def search_memory(thread_id: str, query: str | None = None):
-    db = SessionLocal()
-    try:
-        q = db.query(LongTermMemory).filter(
-            LongTermMemory.thread_id == thread_id
-        )
+def save_chat_messages(thread_id: str, role: str, content: str) -> None:
+    with connect() as db:
+        db.execute("INSERT INTO chat_messages(thread_id,role,content,created_at) VALUES(?,?,?,?)",
+                   (thread_id, role, content, now()))
+        _touch(db, thread_id)
 
-        # Added filtering logic if query parameter is provided
-        if query:
-            q = q.filter(LongTermMemory.memory.contains(query))
 
-        memories = q.order_by(LongTermMemory.created_at.desc()).limit(20).all()
+def get_chat_history(thread_id: str) -> list:
+    with connect() as db:
+        rows = db.execute("SELECT * FROM chat_messages WHERE thread_id=? ORDER BY created_at, id",
+                          (thread_id,)).fetchall()
+    return [_record(r, ("created_at",)) for r in rows]
 
-        if not memories:
-            return "No saved memory found"
-        return "\n".join([f"- {m.memory}" for m in memories])
-    finally:
-        db.close()
+
+def list_conversation() -> list:
+    with connect() as db:
+        rows = db.execute("SELECT * FROM conversation ORDER BY updated_at DESC, id DESC").fetchall()
+    return [_record(r, ("created_at", "updated_at")) for r in rows]
+
 
 def rename_conversation(thread_id: str, title: str) -> bool:
-    db = SessionLocal()
-    try:
-        conversation = db.query(Conversation).filter(Conversation.thread_id == thread_id).first()
-        if not conversation:
-            return False
-        conversation.title = title.strip()[:80]
-        db.commit()
-        return True
-    finally:
-        db.close()
+    with connect() as db:
+        cursor = db.execute("UPDATE conversation SET title=?, updated_at=? WHERE thread_id=?",
+                            (title.strip()[:80], now(), thread_id))
+        return cursor.rowcount > 0
 
 
 def delete_conversation(thread_id: str) -> bool:
-    db = SessionLocal()
-    try:
-        db.query(ChatMessages).filter(ChatMessages.thread_id == thread_id).delete()
-        db.query(LongTermMemory).filter(LongTermMemory.thread_id == thread_id).delete()
-        deleted = db.query(Conversation).filter(Conversation.thread_id == thread_id).delete()
-        db.commit()
-        return deleted > 0
-    finally:
-        db.close()
+    with connect() as db:
+        db.execute("DELETE FROM chat_messages WHERE thread_id=?", (thread_id,))
+        db.execute("DELETE FROM long_term_memory WHERE thread_id=?", (thread_id,))
+        return db.execute("DELETE FROM conversation WHERE thread_id=?", (thread_id,)).rowcount > 0
+
+def delete_documents_for_thread(thread_id: str) -> int:
+    """Delete chunks, parents, and document rows belonging to a thread_id."""
+    with connect() as db:
+        doc_ids = [
+            r["document_id"]
+            for r in db.execute("SELECT document_id FROM documents WHERE thread_id=?", (thread_id,))
+        ]
+        if not doc_ids:
+            return 0
+        placeholders = ",".join("?" for _ in doc_ids)
+        db.execute(f"DELETE FROM chunks WHERE document_id IN ({placeholders})", doc_ids)
+        db.execute(f"DELETE FROM parents WHERE document_id IN ({placeholders})", doc_ids)
+        cur = db.execute("DELETE FROM documents WHERE thread_id=?", (thread_id,))
+        return cur.rowcount
+
+
+# --------------------------------------------------------------------------
+# Long-term memory
+# --------------------------------------------------------------------------
+def save_memory(thread_id: str, memory: str) -> str:
+    with connect() as db:
+        db.execute("INSERT INTO long_term_memory(thread_id,memory,created_at) VALUES(?,?,?)",
+                   (thread_id, memory, now()))
+    return "Memory saved successfully"
+
+
+def search_memory(thread_id: str, query: str | None = None) -> str:
+    """Memories sharing a word with the query; if none do, the most recent ones."""
+    with connect() as db:
+        memories = [r["memory"] for r in db.execute(
+            "SELECT memory FROM long_term_memory WHERE thread_id=? "
+            "ORDER BY created_at DESC, id DESC LIMIT 200", (thread_id,))]
+    if not memories:
+        return "No saved memory found"
+    words = {w for w in (query or "").lower().split() if len(w) > 2}
+    matching = [m for m in memories if words & set(m.lower().split())]
+    return "\n".join(f"- {m}" for m in (matching or memories)[:20])

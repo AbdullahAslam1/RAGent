@@ -8,7 +8,15 @@ langchain
 langchain-google-genai
 langchain-tavily
 langchain-chroma
+langchain-core
+langchain-text-splitters
+langchain-huggingface
+sentence-transformers
+chromadb
+numpy
+pymupdf
 pypdf
 docx2txt
 langgraph-checkpoint-sqlite
 ipykernel
+python-multipart

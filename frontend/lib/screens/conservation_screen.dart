@@ -120,7 +120,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         itemCount: _conversations.length,
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
           final c = _conversations[index];
           return ListTile(

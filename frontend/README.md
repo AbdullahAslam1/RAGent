@@ -1,17 +1,20 @@
-# frontend
+# RAGent Flutter client
 
-A new Flutter project.
+Start the backend from the repository root:
 
-## Getting Started
+```powershell
+uv sync
+uv run --project . --directory src/ragent python app.py
+```
 
-This project is a starting point for a Flutter application.
+In another terminal, run the client:
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+Set-Location frontend
+flutter pub get
+flutter run -d chrome
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The Android emulator connects to the backend at `10.0.2.2:8080`. Web and
+desktop targets use `localhost:8080`. Run `flutter analyze` and `flutter test`
+from this directory to validate the client.

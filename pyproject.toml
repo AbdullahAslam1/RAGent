@@ -1,28 +1,36 @@
 [project]
 name = "ragent"
 version = "0.1.0"
-description = "..."
+description = "Document-grounded chat application with a Flutter client"
 readme = "README.md"
 requires-python = ">=3.14"
 
 dependencies = [
     "fastapi",
     "uvicorn[standard]",
-    "sqlalchemy",
     "python-dotenv",
     "certifi",
+    "langchain-core",
     "langgraph",
-    "langchain",
     "langchain-google-genai",
     "langchain-tavily",
-    "langchain-chroma",
-    "pypdf",
-    "docx2txt",
     "langgraph-checkpoint-sqlite",
-    "ipykernel",
-    "langchain-community>=0.4.2",
-    "pymupdf>=1.28.2",
+    "numpy",
+    "langchain-text-splitters",
+    "chromadb",
+    "pymupdf==1.28.2",
     "langchain-huggingface>=1.2.3",
     "sentence-transformers>=6.1.0",
     "python-multipart>=0.0.32",
+    "langchain-groq>=1.2.0",
+    "pymupdf4llm==1.28.2",
 ]
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "pytest",
+]
+
+[tool.uv]
+package = false
